@@ -371,7 +371,7 @@ func rexSocket(ctx context.Context, client *ssh.Client, u *url.URL, probe bool) 
 	stop := context.AfterFunc(ctx, func() { session.Close() })
 	defer stop()
 	// Match Rex's CLI discovery. No user text is interpolated into the command.
-	const locate = `sh -c 'if command -v rex >/dev/null 2>&1; then r=rex; elif test -x "$HOME/.local/bin/rex"; then r="$HOME/.local/bin/rex"; else echo "Rex is not installed on this SSH host" >&2; exit 127; fi; `
+	const locate = `sh -c 'if command -v rex >/dev/null 2>&1; then r=rex; elif test -x "$HOME/.local/bin/rex"; then r="$HOME/.local/bin/rex"; elif test -x "/opt/homebrew/bin/rex"; then r="/opt/homebrew/bin/rex"; else echo "Rex is not installed on this SSH host" >&2; exit 127; fi; `
 	command := locate + `case "${REX_AUTOSTART-}" in ""|1|t|T|true|TRUE|True) "$r" server start --json;; *) "$r" server status --json;; esac'`
 	if probe {
 		command = locate + `"$r" --autostart=false server status --json'`
