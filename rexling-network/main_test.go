@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"golang.org/x/crypto/ssh"
 	"io"
@@ -166,8 +167,12 @@ func TestDraftSSHProbeUsesItsOwnRouteAndKeyWithoutChangingSavedState(t *testing.
 	defer cancel()
 	reset(t, configuration{})
 	defer reset(t, configuration{})
-	if _, err := dialProbe(ctx, endpoint, probeOptions{Key: key}); err == nil {
-		t.Fatal("draft trusted an unknown host")
+	if _, err := dialProbe(ctx, endpoint, probeOptions{Key: key}); !errors.Is(err, errProbeUnknownSSHHost) {
+		t.Fatalf("unknown host: %v", err)
+	}
+	reset(t, configuration{Trusted: map[string]string{identity: "SHA256:old"}})
+	if _, err := dialProbe(ctx, endpoint, probeOptions{Key: key}); !errors.Is(err, errProbeChangedSSHKey) {
+		t.Fatalf("changed host key: %v", err)
 	}
 	state.Lock()
 	prompts := len(state.prompts)

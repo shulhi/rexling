@@ -305,12 +305,18 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal fun windowFocusChanged(focused: Boolean) {windowFocused=focused;updateActivity()}
     private var foreground=true
     private var networkJob: Job?=null
+    private val networkChecks=mutableMapOf<String,Job>()
+    private var localNetworkBlocked by mutableStateOf(emptySet<String>())
+    internal fun needsLocalNetwork(id: String)=id in localNetworkBlocked
     private val networkMonitor=NetworkMonitor(application) {change->viewModelScope.launch {
         val wasOffline=networkAvailable==false;networkAvailable=change.available
         if(!change.available || change.retry || wasOffline) {
             networkJob?.cancel();networkJob=viewModelScope.launch {
                 if(change.available) delay(300)
-                if(foreground) connections.filterKeys {it in desired}.values.forEach {it.networkChanged(change)}
+                if(foreground) connections.filterKeys {it in desired}.forEach {(id,client)->
+                    if(change.available && needsLocalNetwork(id)) connectServer(id,select=false)
+                    else client.networkChanged(change)
+                }
             }
         }
     }}
@@ -320,7 +326,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal val activeConnectionRequested: Boolean get()=activeServerId in desired
     val connectedCount: Int get()=serverStatuses.values.count {it.connected}
 
-    init {viewModelScope.launch {NetworkSettings.revision.drop(1).collect {connections.filterKeys {it in desired}.values.forEach {it.retryNow()}}};preferences.registerOnSharedPreferenceChangeListener(alertsListener);desired.toList().forEach {id->connectServer(id,select=false)}}
+    init {viewModelScope.launch {NetworkSettings.revision.drop(1).collect {desired.forEach {retryServer(it)}}};preferences.registerOnSharedPreferenceChangeListener(alertsListener);desired.toList().forEach {id->connectServer(id,select=false)}}
 
     private fun connection(profile: ServerProfile): RexConnection = connections.getOrPut(profile.id) {
         RexConnection(getApplication(),viewModelScope,profile.endpoint,preferences).also {client->
@@ -441,7 +447,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         putString("servers",SavedServers.encode(servers));putString("active_server",activeServerId)
         putStringSet("connected_servers",desired)
     };if(foreground && BackgroundAlerts.foreground.value) BackgroundAlerts.reconcile(getApplication())}
-    fun connectServer(id: String,select: Boolean=true) {
+    fun connectServer(id: String,select: Boolean=true,onPermissionRequired: ()->Unit={}) {
         val profile=servers.firstOrNull {it.id==id} ?: return
         val client=connection(profile)
         if(select && activeServerId!=id) {
@@ -450,15 +456,50 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
             client.visible=true;activeServerId=id;activeClient=client
         }
         desired=desired+id;persist()
-        if(client.state.value.phase in listOf("disconnected","error","preview")) client.connect(profile.endpoint)
-        else if(foreground && client.state.value.phase=="paused") client.resume()
+        startServer(profile,client,onPermissionRequired=onPermissionRequired)
     }
+
+    private fun startServer(profile: ServerProfile,client: RexConnection,resume: Boolean=false,retry: Boolean=false,
+        onPermissionRequired: ()->Unit={}) {
+        if(!foreground) return
+        val id=profile.id
+        networkChecks.remove(id)?.cancel()
+        networkChecks[id]=viewModelScope.launch {
+            if(NetworkSettings.requiresLocalNetworkPermission(profile.endpoint,NetworkSettings.route(profile.endpoint))) {
+                localNetworkBlocked=localNetworkBlocked+id
+                if(client.state.value.phase in listOf("connected","connecting","reconnecting")) client.pause()
+                onPermissionRequired()
+            } else {
+                val wasBlocked=needsLocalNetwork(id)
+                localNetworkBlocked=localNetworkBlocked-id
+                when {
+                    client.state.value.phase in listOf("disconnected","error","preview") -> {
+                        if(resume || wasBlocked) client.resume()
+                        client.connect(profile.endpoint)
+                    }
+                    resume || client.state.value.phase=="paused" -> client.resume()
+                    retry -> client.retryNow()
+                }
+            }
+        }
+    }
+
+    internal fun retryServer(id: String) {
+        if(id !in desired) return
+        val profile=servers.firstOrNull {it.id==id} ?: return
+        startServer(profile,connection(profile),retry=true)
+    }
+
+    internal fun localNetworkPermissionGranted() {
+        localNetworkBlocked.forEach {id->retryServer(id)}
+    }
+
     /** The legacy URL form also adds a new host without disconnecting existing ones. */
-    fun connect(endpoint: String): String? = runCatching {
+    fun connect(endpoint: String,onPermissionRequired: ()->Unit={}): String? = runCatching {
         val normalized=ServerProfile.normalizeEndpoint(endpoint)
         val existing=servers.firstOrNull {it.endpoint==normalized}
-        if(existing!=null) connectServer(existing.id)
-        else saveServer(null,"",normalized)?.let {throw IllegalArgumentException(it)}
+        if(existing!=null) connectServer(existing.id,onPermissionRequired=onPermissionRequired)
+        else saveServer(null,"",normalized,onPermissionRequired=onPermissionRequired)?.let {throw IllegalArgumentException(it)}
     }.exceptionOrNull()?.message
 
     internal fun forwardServers(): List<ForwardServer> {
@@ -468,7 +509,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         ForwardServer(server,state?.selectedSession?.takeIf {it.isNotBlank()} ?: knownSessions.firstOrNull {it.server.id==server.id}?.session?.id.orEmpty(),serverStatuses[server.id]?.connected==true)
         }
     }
-    fun saveServer(id: String?,label: String,endpoint: String,icon: ServerIcon?=null): String? = runCatching {
+    fun saveServer(id: String?,label: String,endpoint: String,icon: ServerIcon?=null,onPermissionRequired: ()->Unit={}): String? = runCatching {
         val profile=ServerProfile.create(label,endpoint,id ?: java.util.UUID.randomUUID().toString(),icon ?: servers.firstOrNull {it.id==id}?.icon ?: ServerIcon.GLOBE)
         require(servers.none {it.id!=profile.id && it.endpoint==profile.endpoint}) {"That server is already saved"}
         val old=servers.firstOrNull {it.id==profile.id}
@@ -482,11 +523,13 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         persist()
         val client=connection(profile)
         if(activeServerId==profile.id) {activeClient=client;client.visible=true}
-        connectServer(profile.id)
+        connectServer(profile.id,onPermissionRequired=onPermissionRequired)
         updateActivity()
     }.exceptionOrNull()?.message
 
     fun disconnectServer(id: String) {
+        networkChecks.remove(id)?.cancel()
+        localNetworkBlocked=localNetworkBlocked-id
         desired=desired-id;persist()
         connections[id]?.let {it.releaseControl();it.disconnect()}
     }
@@ -506,11 +549,20 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     }
     fun previewServer(id: String) {
         if(id!=activeServerId) return
+        networkChecks.remove(id)?.cancel()
+        localNetworkBlocked=localNetworkBlocked-id
         desired=desired-id;persist();activeClient.preview()
     }
     fun updateTerminalTheme(value: TerminalPalette) {palette=value;connections.values.forEach {it.updateTerminalTheme(value)}}
     fun changeAppearance(value: Appearance) {appearance=value;preferences.edit {putString("appearance",value.name)}}
-    fun pause() {foreground=false;updateActivity();networkJob?.cancel();networkMonitor.stop();connections.values.forEach {it.pause()}}
-    fun resume() {foreground=true;networkMonitor.start();connections.values.forEach {it.resume()};tryOpenAlert();BackgroundAlerts.reconcile(getApplication())}
+    fun pause() {foreground=false;updateActivity();networkJob?.cancel();networkChecks.values.forEach {it.cancel()};networkChecks.clear();networkMonitor.stop();connections.values.forEach {it.pause()}}
+    fun resume() {
+        foreground=true;networkMonitor.start();LocalNetworkPermission.refresh(getApplication())
+        connections.forEach {(id,client)->
+            val profile=servers.firstOrNull {it.id==id}
+            if(profile!=null && id in desired) startServer(profile,client,resume=true) else client.resume()
+        }
+        tryOpenAlert();BackgroundAlerts.reconcile(getApplication())
+    }
     override fun onCleared() {images.close();preferences.unregisterOnSharedPreferenceChangeListener(alertsListener);networkJob?.cancel();networkMonitor.stop();observers.values.forEach {it.cancel()};connections.values.forEach {it.close()}}
 }

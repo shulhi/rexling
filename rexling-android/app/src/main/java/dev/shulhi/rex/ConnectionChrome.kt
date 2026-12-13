@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 internal fun connectionMessage(phase: String,network: Boolean?): String? = when {
+    phase=="local_network_permission"->"Allow local network access to connect to this server"
     phase !in listOf("connecting","reconnecting","error")->null
     network==false->"Waiting for network · input paused"
     phase=="connecting"->"Connecting…"
@@ -29,7 +30,10 @@ internal fun connectionMessage(phase: String,network: Boolean?): String? = when 
                 CircularProgressIndicator(Modifier.size(12.dp),strokeWidth=1.5.dp)
             }
             Text(message,Modifier.weight(1f),fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick=onRetry,enabled=network!=false,contentPadding=PaddingValues(horizontal=8.dp,vertical=0.dp)) {Text("Retry now",fontSize=11.sp)}
+            val permissionRequired=phase=="local_network_permission"
+            TextButton(onClick=onRetry,enabled=permissionRequired || network!=false,contentPadding=PaddingValues(horizontal=8.dp,vertical=0.dp)) {
+                Text(if(permissionRequired) "Allow access" else "Retry now",fontSize=11.sp)
+            }
         }
     }
 }

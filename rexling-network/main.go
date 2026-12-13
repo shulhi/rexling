@@ -441,6 +441,11 @@ type probeOptions struct {
 	Key     string `json:"key"`
 }
 
+var (
+	errProbeUnknownSSHHost = errors.New("SSH probe requires host verification")
+	errProbeChangedSSHKey  = errors.New("SSH probe detected a changed host key")
+)
+
 type probeSSHConn struct {
 	net.Conn
 	client *ssh.Client
@@ -466,11 +471,11 @@ func dialProbe(ctx context.Context, endpoint string, options probeOptions) (net.
 	state.Unlock()
 	// Only saved host trust is used. A draft never creates a trust prompt or a cached client.
 	if trusted == "" {
-		return nil, errors.New("verify this SSH host when connecting")
+		return nil, errProbeUnknownSSHHost
 	}
 	client, err := openSSH(ctx, u, options.Key, func(_ string, _ net.Addr, key ssh.PublicKey) error {
 		if ssh.FingerprintSHA256(key) != trusted {
-			return errors.New("verify this SSH host when connecting")
+			return errProbeChangedSSHKey
 		}
 		return nil
 	}, nil, func(ctx context.Context, address string) (net.Conn, error) {

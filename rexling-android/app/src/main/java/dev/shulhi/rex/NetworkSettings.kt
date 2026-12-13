@@ -59,6 +59,7 @@ internal object NetworkSettings {
     fun selectedKey(endpoint: String)=keyLibrary().selected(endpoint)
     suspend fun checkServer(endpoint: String,route: ServerNetworkRoute,keyId: String?): ServerUrlCheck =
         withContext(serverChecks) {
+            if(requiresLocalNetworkPermission(endpoint,route)) return@withContext ServerUrlCheck.LocalNetworkPermission
             val response=try {
                 val key=keyId?.let {decrypt(keyLibrary().secret(it))}.orEmpty()
                 JSONObject(NativeBridge.probeServer(endpoint,route==ServerNetworkRoute.BUILTIN,key))
@@ -69,7 +70,7 @@ internal object NetworkSettings {
             val failure=response.optString("error")
             if(failure.isBlank()) ServerUrlCheck.Reachable(response.optString("version","")
                 .takeUnless {response.isNull("version")}.orEmpty().filterNot {it.isISOControl()}.take(100))
-            else ServerUrlCheck.Error(serverCheckFailure(failure))
+            else serverCheckFailureState(failure)
         }
 
     fun hasKey(endpoint: String)=selectedKey(endpoint)!=null
@@ -91,6 +92,7 @@ internal object NetworkSettings {
     private fun command(type: String,body: JSONObject=JSONObject()): JSONObject = JSONObject(NativeBridge.networkCommand(body.put("type",type).toString()))
     fun initialize(application: Context) {
         context=application.applicationContext as Application
+        LocalNetworkPermission.refresh(context)
         if(!preferences.getBoolean("per_server_routes",false)) {
             val app=context.getSharedPreferences("rex",Context.MODE_PRIVATE)
             val endpoints=SavedServers.decode(app.getString("servers",null),app.getString("endpoint","").orEmpty()).map {it.endpoint}
@@ -109,6 +111,12 @@ internal object NetworkSettings {
             override fun onLost(network: android.net.Network) {scope.launch {interfaces()}}
             override fun onLinkPropertiesChanged(network: android.net.Network,properties: android.net.LinkProperties) {scope.launch {interfaces()}}
         })}
+    }
+
+    // Runs on IO so the editor and saved-server connections use the same hostname check.
+    suspend fun requiresLocalNetworkPermission(endpoint: String,route: ServerNetworkRoute): Boolean {
+        if(android.os.Build.VERSION.SDK_INT<37 || route!=ServerNetworkRoute.PHONE || LocalNetworkPermission.available(context)) return false
+        return withContext(Dispatchers.IO) {isLocalNetworkServer(context,endpoint)}
     }
     private fun interfaces() {
         val list=JSONArray()
