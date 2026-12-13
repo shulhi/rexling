@@ -81,6 +81,17 @@ class NetworkUiTest {
             File(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null),"network-settings.png").outputStream().use {bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)}
         }
     }
+
+    @Test fun backgroundConnectionGraceCanBeSetAndTurnedOff() {
+        var minutes by mutableStateOf(0)
+        compose.setContent {MaterialTheme {NetworkSheet(backgroundConnectionMinutes=minutes,
+            onBackgroundConnectionMinutes={minutes=it}) {}}}
+        val slider=compose.onNodeWithContentDescription("Keep connection open in background")
+        slider.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) {it(30f)}
+        compose.onNodeWithText("30 minutes").assertIsDisplayed()
+        slider.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) {it(0f)}
+        compose.runOnIdle {assertEquals(0,minutes)}
+    }
     @Test fun serverEditorOffersPerServerNetworkAndSetup() {
         var dark by mutableStateOf(false)
         var editor by mutableStateOf(false)

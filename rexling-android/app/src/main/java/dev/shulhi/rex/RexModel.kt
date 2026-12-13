@@ -128,6 +128,14 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     internal var keepScreenAwake by mutableStateOf(runCatching {KeepScreenAwake.valueOf(preferences.getString("keep_screen_awake","SYSTEM")!!)}.getOrDefault(KeepScreenAwake.SYSTEM))
         private set
     internal fun changeKeepScreenAwake(value: KeepScreenAwake) {keepScreenAwake=value;preferences.edit {putString("keep_screen_awake",value.name)}}
+    internal var backgroundConnectionMinutes by mutableIntStateOf(preferences.getInt("background_connection_minutes",0).coerceIn(0,30))
+        private set
+    internal fun changeBackgroundConnectionMinutes(value: Int) {
+        val minutes=value.coerceIn(0,30)
+        if(backgroundConnectionMinutes==minutes) return
+        backgroundConnectionMinutes=minutes
+        preferences.edit {putInt("background_connection_minutes",minutes)}
+    }
     internal var immersiveStatusBar by mutableStateOf(preferences.getBoolean("immersive_status_bar",false))
         private set
     internal fun changeImmersiveStatusBar(value: Boolean) {
@@ -467,7 +475,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         networkChecks[id]=viewModelScope.launch {
             if(NetworkSettings.requiresLocalNetworkPermission(profile.endpoint,NetworkSettings.route(profile.endpoint))) {
                 localNetworkBlocked=localNetworkBlocked+id
-                if(client.state.value.phase in listOf("connected","connecting","reconnecting")) client.pause()
+                if(client.state.value.phase in listOf("connected","connecting","reconnecting","paused")) client.pause()
                 onPermissionRequired()
             } else {
                 val wasBlocked=needsLocalNetwork(id)
@@ -555,7 +563,10 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     }
     fun updateTerminalTheme(value: TerminalPalette) {palette=value;connections.values.forEach {it.updateTerminalTheme(value)}}
     fun changeAppearance(value: Appearance) {appearance=value;preferences.edit {putString("appearance",value.name)}}
-    fun pause() {foreground=false;updateActivity();networkJob?.cancel();networkChecks.values.forEach {it.cancel()};networkChecks.clear();networkMonitor.stop();connections.values.forEach {it.pause()}}
+    fun pause() {
+        foreground=false;updateActivity();networkJob?.cancel();networkChecks.values.forEach {it.cancel()};networkChecks.clear();networkMonitor.stop()
+        connections.values.forEach {it.pause(backgroundConnectionMinutes)}
+    }
     fun resume() {
         foreground=true;networkMonitor.start();LocalNetworkPermission.refresh(getApplication())
         connections.forEach {(id,client)->

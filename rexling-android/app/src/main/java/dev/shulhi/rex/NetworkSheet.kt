@@ -21,14 +21,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun NetworkSheet(server: ServerProfile?=null,serverConnected: Boolean=false,hazeState: dev.chrisbanes.haze.HazeState?=null,onClose: ()->Unit) {
+@Composable internal fun NetworkSheet(server: ServerProfile?=null,serverConnected: Boolean=false,
+    hazeState: dev.chrisbanes.haze.HazeState?=null,backgroundConnectionMinutes: Int=0,
+    onBackgroundConnectionMinutes: ((Int)->Unit)?=null,onClose: ()->Unit) {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     val status by NetworkSettings.status.collectAsState()
@@ -68,6 +73,23 @@ import kotlinx.coroutines.withTimeoutOrNull
     SettingsDrawer("Network","Close network settings",onClose,hazeState,surfaceColor=surface) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=16.dp).padding(top=8.dp,bottom=12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             if(server!=null && server.endpoint.isNotBlank()) ServerNetworkStatusCard(server.label,NetworkSettings.route(server.endpoint),serverConnected)
+            if(onBackgroundConnectionMinutes!=null) {
+                val label="Keep connection open in background"
+                Column {
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                        Text(label,Modifier.weight(1f),style=SettingsType.row)
+                        Text(when(backgroundConnectionMinutes) {
+                            0 -> "Off"
+                            1 -> "1 minute"
+                            else -> "$backgroundConnectionMinutes minutes"
+                        },style=SettingsType.detail)
+                    }
+                    Slider(backgroundConnectionMinutes.toFloat(),{onBackgroundConnectionMinutes(it.roundToInt())},
+                        Modifier.fillMaxWidth().semantics {contentDescription=label},valueRange=0f..30f,steps=29)
+                    Text("Rexling keeps the server connection open for this long after you leave the app, so it reopens faster. Off closes it right away.",
+                        style=SettingsType.detail)
+                }
+            }
             Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 TailscaleStatusCard(if(!NetworkSettings.tailscaleEnabled) "Off" else tailscale?.optString("BackendState").orEmpty(),busy,
                     peers=tailscalePeers(tailscale),networkError=if(NetworkSettings.tailscaleEnabled) status.optString("error") else "",onSignIn=::signIn)
