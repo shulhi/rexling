@@ -52,7 +52,7 @@ import dev.chrisbanes.haze.HazeState
                 TextButton(onClick={PortForwards.notice=null}) {Text("Dismiss")}
             }
             if(PortForwards.items.isEmpty()) {
-                Text("Tap a localhost link in a terminal, or add a forward.",Modifier.padding(16.dp),style=SettingsType.detail)
+                Text("Tap a localhost link, long-press a web link and choose Forward via Rex, or add a forward.",Modifier.padding(16.dp),style=SettingsType.detail)
                 TextButton(onClick={editing=true},enabled=canAdd,modifier=Modifier.padding(horizontal=8.dp)) {Text("Add port forward")}
             }
             LazyColumn(Modifier.fillMaxWidth().heightIn(max=440.dp),state=listState,contentPadding=PaddingValues(start=16.dp,end=16.dp,top=8.dp,bottom=28.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {

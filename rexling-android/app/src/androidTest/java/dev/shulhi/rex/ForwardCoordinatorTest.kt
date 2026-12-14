@@ -41,7 +41,7 @@ class ForwardCoordinatorTest {
                 assertTrue(PortForwards.items.single {it.id=="first"}.running)
                 assertEquals(listOf(PortForwardService.ADD),context.sent.map {it.action})
                 val count=context.sent.size
-                PortForwards.openLink(context,server,"s2",LoopbackLink.parse("http://localhost:3000/path?q=1")!!)
+                PortForwards.openLink(context,server,"s2",ForwardLink.parse("http://localhost:3000/path?q=1")!!)
                 assertEquals("Repeated taps reuse the live destination",count,context.sent.size)
                 assertEquals(1,PortForwards.items.count {it.endpoint==server.endpoint})
                 reset(PortConflictPolicy.REPLACE)
@@ -57,6 +57,24 @@ class ForwardCoordinatorTest {
             } finally {
                 PortForwards.cancelConflict();PortForwards.dismissLinkNotice();PortForwards.items.clear();PortForwards.items.addAll(original)
                 PortForwards.changePolicy(preference);PortForwards.persist()
+            }
+        }
+    }
+    @Test fun remoteWebLinkOpensThroughTheExistingPhonePort() {
+        instrumentation.runOnMainSync {
+            val context=Commands(instrumentation.targetContext)
+            val original=PortForwards.items.toList()
+            val server=ServerProfile.create("Gateway","ssh://user@gateway")
+            val link=ForwardLink.parse("https://worker:8443/a%2Fb?q=a%20b#part")!!
+            try {
+                PortForwards.items.clear()
+                PortForwards.items+=PortForward("remote",server.label,"Worker",8443,"active","127.0.0.1:42000",
+                    serverId=server.id,endpoint=server.endpoint,session="s1")
+                PortForwards.openLink(context,server,"s2",link)
+                assertEquals("https://127.0.0.1:42000/a%2Fb?q=a%20b#part",PortForwards.linkNotice!!.url)
+                assertTrue(context.sent.isEmpty())
+            } finally {
+                PortForwards.dismissLinkNotice();PortForwards.items.clear();PortForwards.items.addAll(original);PortForwards.persist()
             }
         }
     }

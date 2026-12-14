@@ -23,3 +23,11 @@ Leave Control server blank for Tailscale, or enter your Headscale server’s HTT
 With built-in Tailscale on, Rexling’s SSH and HTTPS connections use it. Use a tailnet short name, full DNS name, or IP address. Active peer routes are listed as direct, peer relay or Tailscale relay. Existing terminal connections reconnect after changing network settings; active uploads and forwards may need restarting.
 
 Turn built-in Tailscale off to return to the phone’s existing network or VPN. No reverse forwarding or exit-node setup is included.
+
+## Open terminal links through Rex
+
+Tap a link such as `http://worker:8888/lab` and choose **Forward to link host**. The Rex server resolves and connects to `worker`, so the phone only needs to reach Rex. If the link names the Rex machine but the service listens only on that machine's loopback interface, choose **Forward to server localhost**. **Open directly** sends the original link to the phone's browser.
+
+Localhost links forward automatically. Links on a nonstandard port that match the saved Rex server hostname also use the server's localhost. To choose another route or forward a web link on a standard port, long-press it and choose **Forward via Rex**.
+
+The browser opens a phone-local address. Sites that require their original hostname for HTTPS certificates or virtual hosting may fail through a TCP forward.

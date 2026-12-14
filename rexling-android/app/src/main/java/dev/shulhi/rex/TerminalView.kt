@@ -29,7 +29,7 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.max
 
-internal enum class TerminalLinkAction { OPEN, COPY_ADDRESS, SHARE }
+internal enum class TerminalLinkAction { OPEN, FORWARD, COPY_ADDRESS, SHARE }
 
 class TerminalView(context: Context) : View(context) {
     private var cursorLit=true
@@ -63,6 +63,7 @@ class TerminalView(context: Context) : View(context) {
     private var moveSelectionAnchor=false
     private var pressedLink: TerminalLink?=null
     internal var onOpenLink: (String)->Unit={openWebLink(it)}
+    internal var onForwardLink: ((ForwardLink)->Unit)?=null
     internal var onShareLink: (String)->Unit={shareWebLink(it)}
     private var pressX=0f
     private var pressY=0f
@@ -662,6 +663,11 @@ class TerminalView(context: Context) : View(context) {
         val url=selectionLink?.url?.let(TerminalLinks::openableUrl) ?: return false
         when(action) {
             TerminalLinkAction.OPEN->onOpenLink(url)
+            TerminalLinkAction.FORWARD->{
+                if(selectionInputTarget!=imageInputTarget()) return false
+                val forward=onForwardLink ?: return false
+                forward(ForwardLink.parse(url) ?: return false)
+            }
             TerminalLinkAction.COPY_ADDRESS->(context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
                 .setPrimaryClip(ClipData.newPlainText("Terminal link",url))
             TerminalLinkAction.SHARE->onShareLink(url)
@@ -819,6 +825,8 @@ class TerminalView(context: Context) : View(context) {
                     val isFile=TerminalLinks.filePath(link.url)!=null
                     val openLabel=if(isFile) "Download file" else "Open link"
                     menu.add(0,0x524501,2,openLabel).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+                    if(onForwardLink!=null && ForwardLink.parse(link.url)!=null)
+                        menu.add(0,0x524506,3,"Forward via Rex").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
                     menu.add(0,0x524502,3,"Copy link address").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
                     if(!isFile) menu.add(0,0x524503,4,"Share link").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
                 }
@@ -826,7 +834,7 @@ class TerminalView(context: Context) : View(context) {
             }
             override fun onPrepareActionMode(mode: ActionMode,menu: Menu): Boolean {
                 menu.findItem(android.R.id.paste)?.isVisible=canPasteSelection()
-                for(id in listOf(0x524501,0x524502,0x524503)) menu.findItem(id)?.isVisible=selectionLink!=null
+                for(id in listOf(0x524501,0x524502,0x524503,0x524506)) menu.findItem(id)?.isVisible=selectionLink!=null
                 return true
             }
             override fun onActionItemClicked(mode: ActionMode,item: MenuItem): Boolean = when(item.itemId) {
@@ -838,6 +846,7 @@ class TerminalView(context: Context) : View(context) {
                 android.R.id.selectAll -> {selection?.all();selectionLink=null;invalidate();mode.invalidate();mode.invalidateContentRect();true}
                 0x524504,0x524505 -> copySemanticSelection(item.itemId==0x524505)
                 0x524501 -> selectedLinkAction(TerminalLinkAction.OPEN)
+                0x524506 -> selectedLinkAction(TerminalLinkAction.FORWARD)
                 0x524502 -> selectedLinkAction(TerminalLinkAction.COPY_ADDRESS)
                 0x524503 -> selectedLinkAction(TerminalLinkAction.SHARE)
                 else -> false

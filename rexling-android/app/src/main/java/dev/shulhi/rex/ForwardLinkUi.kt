@@ -22,6 +22,25 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.delay
 
+@Composable internal fun ForwardRouteDialog(
+    link: ForwardLink,server: String,onDismiss: ()->Unit,onForward: (ForwardLink)->Unit,onDirect: ()->Unit,
+) {
+    val target=if(':' in link.host) "[${link.host}]:${link.port}" else "${link.host}:${link.port}"
+    AlertDialog(onDismissRequest=onDismiss,
+        title={Text("Open link",style=SettingsType.title)},
+        text={Column {
+            Text("${link.scheme}://$target",style=SettingsType.body)
+            Text("Forward through $server or open the original link on this phone.",style=SettingsType.detail)
+            if(link.scheme=="https") Text("The site's certificate may not cover 127.0.0.1.",style=SettingsType.detail)
+        }},
+        confirmButton={Column(horizontalAlignment=Alignment.End) {
+            TextButton(onClick={onForward(link)}) {Text("Forward to link host")}
+            TextButton(onClick={onForward(link.serverLocal())}) {Text("Forward to server localhost:${link.port}")}
+            TextButton(onClick=onDirect) {Text("Open directly")}
+        }},
+        dismissButton={TextButton(onClick=onDismiss) {Text("Cancel")}})
+}
+
 @Composable internal fun ForwardLinkUi(modifier: Modifier=Modifier,hazeState: HazeState?=null) {
     val context=LocalContext.current
     val message=PortForwards.linkNotice
