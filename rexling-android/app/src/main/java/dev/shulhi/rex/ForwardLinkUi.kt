@@ -6,6 +6,10 @@ import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,30 +19,97 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import dev.chrisbanes.haze.HazeState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.delay
 
-@Composable internal fun ForwardRouteDialog(
-    link: ForwardLink,server: String,onDismiss: ()->Unit,onForward: (ForwardLink)->Unit,onDirect: ()->Unit,
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable internal fun ForwardRouteDrawer(
+    link: ForwardLink,server: ServerProfile,remembered: Boolean,onDismiss: ()->Unit,
+    onRoute: (LinkRoute, Boolean)->Unit,
 ) {
-    val target=if(':' in link.host) "[${link.host}]:${link.port}" else "${link.host}:${link.port}"
-    AlertDialog(onDismissRequest=onDismiss,
-        title={Text("Open link",style=SettingsType.title)},
-        text={Column {
-            Text("${link.scheme}://$target",style=SettingsType.body)
-            Text("Forward through $server or open the original link on this phone.",style=SettingsType.detail)
-            if(link.scheme=="https") Text("The site's certificate may not cover 127.0.0.1.",style=SettingsType.detail)
-        }},
-        confirmButton={Column(horizontalAlignment=Alignment.End) {
-            TextButton(onClick={onForward(link)}) {Text("Forward to link host")}
-            TextButton(onClick={onForward(link.serverLocal())}) {Text("Forward to server localhost:${link.port}")}
-            TextButton(onClick=onDirect) {Text("Open directly")}
-        }},
-        dismissButton={TextButton(onClick=onDismiss) {Text("Cancel")}})
+    val context=LocalContext.current
+    val colors=MaterialTheme.colorScheme
+    var rememberRoute by remember(link,server.id) {mutableStateOf(remembered)}
+    val target=link.target
+    val card=RoundedCornerShape(16.dp)
+    DrawerSheet(onDismiss) {dismiss->
+        Surface(shape=BottomSheetDefaults.ExpandedShape,color=colors.surface) {
+            Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
+                DrawerHandle(dismiss)
+                Column(
+                    Modifier.fillMaxWidth().weight(1f,fill=false).verticalScroll(rememberScrollState())
+                        .padding(horizontal=16.dp).padding(top=8.dp,bottom=16.dp),
+                    verticalArrangement=Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(Modifier.fillMaxWidth().background(colors.surfaceVariant.copy(alpha=.6f),card)
+                        .padding(start=12.dp,end=4.dp,top=8.dp,bottom=8.dp),
+                        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                        ChromeSymbol(ChromeIcon.LINK,color=colors.onSurfaceVariant)
+                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                            Text(link.original,fontFamily=MonoUi,fontWeight=FontWeight.Bold,
+                                style=SettingsType.row,maxLines=2,overflow=TextOverflow.Ellipsis)
+                            if(link.scheme=="https") Text("Forwarded HTTPS may show a certificate warning.",
+                                style=SettingsType.detail,color=colors.onSurfaceVariant)
+                        }
+                        ChromeButton(ChromeIcon.COPY,"Copy original link",modifier=Modifier.size(48.dp)) {
+                            val clipboard=context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("Terminal link",link.original))
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    ForwardRouteRow("Forward via ${server.label}","Connect to $target",recommended=true,
+                        icon={ink->ServerGlyph(server.icon,Modifier.size(22.dp),ink)}) {onRoute(LinkRoute.FORWARD,rememberRoute)}
+                    ForwardRouteRow("Server localhost","Connect to 127.0.0.1:${link.port} on ${server.label}",
+                        icon={ink->ServerGlyph(ServerIcon.SERVER,Modifier.size(22.dp),ink)}) {onRoute(LinkRoute.SERVER_LOCAL,rememberRoute)}
+                    ForwardRouteRow("Open directly","Use this phone’s network",
+                        icon={ink->ChromeSymbol(ChromeIcon.OPEN_EXTERNAL,Modifier.size(22.dp),ink)}) {onRoute(LinkRoute.BROWSER,rememberRoute)}
+                    Row(Modifier.fillMaxWidth().heightIn(min=52.dp)
+                        .toggleable(rememberRoute,role=Role.Checkbox,onValueChange={rememberRoute=it})
+                        .padding(horizontal=12.dp),
+                        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                        Checkbox(checked=rememberRoute,onCheckedChange=null)
+                        Text("Remember for $target",style=SettingsType.body)
+                    }
+                }
+                FilledTonalButton(onClick=dismiss,modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=16.dp)
+                    .heightIn(min=48.dp)) {
+                    Text("Cancel",style=SettingsType.row,fontWeight=FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun ForwardRouteRow(
+    title: String,detail: String,recommended: Boolean=false,icon: @Composable (Color)->Unit,onClick: ()->Unit,
+) {
+    val colors=MaterialTheme.colorScheme
+    val shape=RoundedCornerShape(16.dp)
+    Row(Modifier.fillMaxWidth().clip(shape)
+        .then(if(recommended) Modifier.background(colors.primaryContainer.copy(alpha=.65f)) else Modifier)
+        .clickable(role=Role.Button,onClick=onClick).padding(12.dp),
+        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(42.dp).background(if(recommended) colors.primary else colors.surfaceVariant.copy(alpha=.6f),
+            RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center) {
+            icon(if(recommended) colors.onPrimary else colors.onSurface)
+        }
+        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                Text(title,Modifier.align(Alignment.CenterVertically),style=SettingsType.row,fontWeight=FontWeight.SemiBold)
+                if(recommended) Text("Recommended",Modifier.align(Alignment.CenterVertically)
+                    .background(colors.primary.copy(alpha=.12f),RoundedCornerShape(50)).padding(horizontal=7.dp),
+                    style=SettingsType.section,color=colors.primary)
+            }
+            Text(detail,style=SettingsType.detail,color=colors.onSurfaceVariant)
+        }
+    }
 }
 
 @Composable internal fun ForwardLinkUi(modifier: Modifier=Modifier,hazeState: HazeState?=null) {

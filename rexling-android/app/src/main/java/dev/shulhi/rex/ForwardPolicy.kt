@@ -11,6 +11,7 @@ internal enum class LinkRoute { BROWSER, FORWARD, SERVER_LOCAL, ASK }
 internal data class ForwardLink(private val source: URI,val host: String,val port: Int) {
     val original get()=source.toString()
     val scheme get()=source.scheme.lowercase()
+    val target get()=if(':' in host) "[$host]:$port" else "$host:$port"
     val loopback get()=host=="127.0.0.1" || host=="::1"
     fun serverLocal()=copy(host="127.0.0.1")
 

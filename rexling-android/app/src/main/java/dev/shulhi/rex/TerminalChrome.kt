@@ -88,7 +88,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-internal enum class ChromeIcon { SPLIT, SPLIT_RIGHT, SPLIT_BELOW, SEARCH, CHEVRON, CHEVRONS_DOWN, SESSIONS, COPY, MORE, ADD, KEYBOARD, HIDE_KEYBOARD, LEFT, RIGHT, UP, DOWN, TAB, CLOSE, ESCAPE, CONTROL, ALT, SHIFT, POINTER, EYE, BACKSPACE, ARROWS, ENTER, SEND, SETTINGS, PASTE, IMAGE, FILE, SERVER, REFRESH, SUN, MOON, EDIT, UNPLUG, DELETE, FLOAT, MINIMIZE, RESIZE, CHECK, PLAY, STOP, ZOOM, UNZOOM, MOVE }
+internal enum class ChromeIcon { SPLIT, SPLIT_RIGHT, SPLIT_BELOW, SEARCH, CHEVRON, CHEVRONS_DOWN, SESSIONS, COPY, LINK, OPEN_EXTERNAL, MORE, ADD, KEYBOARD, HIDE_KEYBOARD, LEFT, RIGHT, UP, DOWN, TAB, CLOSE, ESCAPE, CONTROL, ALT, SHIFT, POINTER, EYE, BACKSPACE, ARROWS, ENTER, SEND, SETTINGS, PASTE, IMAGE, FILE, SERVER, REFRESH, SUN, MOON, EDIT, UNPLUG, DELETE, FLOAT, MINIMIZE, RESIZE, CHECK, PLAY, STOP, ZOOM, UNZOOM, MOVE }
 
 @Composable internal fun ChromeSymbol(icon: ChromeIcon, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurface) {
     Canvas(modifier.size(19.dp)) {
@@ -125,6 +125,19 @@ internal enum class ChromeIcon { SPLIT, SPLIT_RIGHT, SPLIT_BELOW, SEARCH, CHEVRO
                 line(7f,13f,12f,18f);line(12f,18f,17f,13f)
             }
             ChromeIcon.SESSIONS -> { box(4f,8f,13f,12f); line(8f,4f,20f,4f); line(20f,4f,20f,16f); line(7f,12f,11f,12f); line(7f,16f,13f,16f) }
+            ChromeIcon.LINK -> {
+                drawLine(color,Offset(8f*u,16f*u),Offset(16f*u,8f*u),width,StrokeCap.Round)
+                drawPath(Path().apply {
+                    moveTo(9f*u,8f*u);lineTo(13f*u,4f*u);quadraticBezierTo(16f*u,1f*u,20f*u,4f*u)
+                    quadraticBezierTo(23f*u,8f*u,20f*u,11f*u);lineTo(16f*u,15f*u)
+                    moveTo(8f*u,9f*u);lineTo(4f*u,13f*u);quadraticBezierTo(1f*u,16f*u,4f*u,20f*u)
+                    quadraticBezierTo(8f*u,23f*u,11f*u,20f*u);lineTo(15f*u,16f*u)
+                },color,style=Stroke(width,cap=StrokeCap.Round,join=StrokeJoin.Round))
+            }
+            ChromeIcon.OPEN_EXTERNAL -> {
+                line(19f,12f,19f,20f);line(19f,20f,4f,20f);line(4f,20f,4f,5f);line(4f,5f,12f,5f)
+                line(11f,13f,21f,3f);line(15f,3f,21f,3f);line(21f,3f,21f,9f)
+            }
             ChromeIcon.COPY -> { box(8f,8f,12f,12f); line(15f,4f,4f,4f); line(4f,4f,4f,15f) }
             ChromeIcon.PASTE -> {box(6f,5f,14f,16f);box(9f,3f,6f,4f,1f);line(10f,12f,16f,12f);line(10f,16f,15f,16f)}
             ChromeIcon.EDIT -> {

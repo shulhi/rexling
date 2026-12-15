@@ -319,7 +319,9 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
         })
         else -> null
     }
-    val paneObscured=menu || model.activityVisible || picker.isNotEmpty() || preferencesOpen || networkSettings || sshKeysSettings || servers || addServer || forwards || newSession || appearance || about || neovimSettings || toolbarSettings || controlSettings || alerts || fontPicker || closeTarget!=null || dockFloatingPane!=null
+    val linkServer=model.activeServer
+    var routeChoice by remember(currentSessionKey,chosen,linkServer.endpoint) {mutableStateOf<ForwardLink?>(null)}
+    val paneObscured=routeChoice!=null || menu || model.activityVisible || picker.isNotEmpty() || preferencesOpen || networkSettings || sshKeysSettings || servers || addServer || forwards || newSession || appearance || about || neovimSettings || toolbarSettings || controlSettings || alerts || fontPicker || closeTarget!=null || dockFloatingPane!=null
     val zoomed=window?.zoomed.orEmpty()
     val activityPaneIds=remember(chosen,tiles,floatingOverlay,zoomed) {activityPaneCandidates(chosen,tiles,floatingOverlay,zoomed)}
     val display=client.displayLayout.collectAsState()
@@ -359,8 +361,6 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
     SideEffect {window?.let {client.floatingNavigation.remember(displayedSession,it,chosen)}}
     BackHandler(enabled=ready && !newSession && !appearance && !about && !neovimSettings && !alerts && !fontPicker && closeTarget==null && activeFloating?.layerId?.isNotBlank()==true && picker.isEmpty() && !preferencesOpen && !model.activityVisible) {activeFloating?.let {minimizeFloating(it.id)}}
     val liveBlock=state.selectedBlock.ifBlank {if(state.phase=="preview") "preview" else ""}
-    val linkServer=model.activeServer
-    var routeChoice by remember(currentSessionKey,chosen,linkServer.endpoint) {mutableStateOf<ForwardLink?>(null)}
     fun forwardLink(link: ForwardLink) {
         if(!ready || chosen!=liveBlock || displayedSession.isBlank()) {
             PortForwards.linkNotice=ForwardLinkNotice("offline","Port forwarding",
@@ -372,10 +372,21 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                 PortForwards.openLink(context,linkServer,displayedSession,link)
         })
     }
+    fun openLinkRoute(link: ForwardLink,route: LinkRoute) {
+        when(route) {
+            LinkRoute.BROWSER->PortForwards.openBrowser(context,link.original)
+            LinkRoute.FORWARD->forwardLink(link)
+            LinkRoute.SERVER_LOCAL->forwardLink(link.serverLocal())
+            LinkRoute.ASK->routeChoice=link
+        }
+    }
     routeChoice?.let {link->
-        ForwardRouteDialog(link,linkServer.label,onDismiss={routeChoice=null},
-            onForward={routeChoice=null;forwardLink(it)},
-            onDirect={routeChoice=null;PortForwards.openBrowser(context,link.original)})
+        ForwardRouteDrawer(link,linkServer,remembered=PortForwards.rememberedRoute(linkServer,link)!=null,
+            onDismiss={routeChoice=null},onRoute={route,remember->
+                routeChoice=null
+                PortForwards.rememberRoute(linkServer,link,route.takeIf {remember})
+                openLinkRoute(link,route)
+            })
     }
     fun closePaneTarget(block: BlockItem)=TerminalCloseTarget(state.selectedSession,block.id,
         (state.programs[block.id] ?: ProgramIdentity.Loading).paneTitle(block.label,state.titles[block.id].orEmpty()),false,listOf(block.id))
@@ -527,12 +538,8 @@ private data class TerminalCloseTarget(val session: String,val id: String,val la
                                     } else model.downloads.notice="Wait for this pane to connect before downloading its file."
                                 }
                                 else if(link==null) PortForwards.openBrowser(context,url)
-                                else when(PortForwards.tapRoute(linkServer.endpoint,link)) {
-                                    LinkRoute.BROWSER->PortForwards.openBrowser(context,url)
-                                    LinkRoute.FORWARD->forwardLink(link)
-                                    LinkRoute.SERVER_LOCAL->forwardLink(link.serverLocal())
-                                    LinkRoute.ASK->routeChoice=link
-                                }
+                                else openLinkRoute(link,PortForwards.rememberedRoute(linkServer,link)
+                                    ?: PortForwards.tapRoute(linkServer.endpoint,link))
                             }
                         }
                         val captureTerminal=floatingBackdrop || wheelBackdrop || ownerBackdrop || readyBackdrop || model.images.state!=null
