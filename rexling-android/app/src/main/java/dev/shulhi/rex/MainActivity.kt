@@ -1150,7 +1150,7 @@ private val settingsSections=SettingsCategory.entries.map {category->
                         else if(tiles!=null && window!=null) MultiPaneLayout(
                             client,displayedSession,window.id,tiles,chosen,liveBlock,controlled,state.programs,state.mirrorWaiting,
                             fontSize,onFocus={id,grid->client.selectBlock(id,grid,keepTiled=true)},
-                            onView=onView,onImage=imageCommit,onPaste=::pasteClipboard,imeEnterSubmits=model.enterSubmits,
+                            onView=onView,onImage=imageCommit,onPaste=::pasteClipboard,imeEnterSubmits=model.enterSubmits,backKeySendsEscape=model.backKeySendsEscape,
                             keyboardChrome={0},extendsUnderNavigation=false,
                             fitToKeyboard=fitKeyboardViewport,groupedLatestPane=groupedLatestPane,wideTypingInset=wideTypingInset,
                             hazeState=terminalHaze,captureBackdrop=captureTerminal,
@@ -1171,7 +1171,7 @@ private val settingsSections=SettingsCategory.entries.map {category->
                                 .then(if(liquidOverlayBackdrop!=null) Modifier.layerBackdrop(liquidOverlayBackdrop) else Modifier),
                             bottomOverlayInset=floatingControlsHeight + 4.dp,
                             dockSwipeMap=dockSwipeMap,floatingDock=dockedFloats.isNotEmpty(),paneLayout=window?.layout.orEmpty(),titles=state.titles,directories=state.directories,
-                            hazeState=terminalHaze,captureBackdrop=captureTerminal,onImage=imageCommit,onPaste=::pasteClipboard,imeEnterSubmits=model.enterSubmits,
+                            hazeState=terminalHaze,captureBackdrop=captureTerminal,onImage=imageCommit,onPaste=::pasteClipboard,imeEnterSubmits=model.enterSubmits,backKeySendsEscape=model.backKeySendsEscape,
                             keyboardChrome={0},extendsUnderNavigation=false,
                             fitToKeyboard=fitKeyboardViewport,groupedLatestPane=groupedLatestPane,wideTypingInset=wideTypingInset,
                             squareCorners=squarePaneCorners || floatingControls,
@@ -1381,6 +1381,7 @@ private val settingsSections=SettingsCategory.entries.map {category->
                     enterSubmits=model.enterSubmits,onEnterSubmits=model::changeEnterSubmits,
                     hideKeyboardAfterSending=model.hideKeyboardAfterSending,onHideKeyboardAfterSending=model::changeHideKeyboardAfterSending,
                     separateSendAndNewline=model.separateSendAndNewline,onSeparateSendAndNewline=model::changeSeparateSendAndNewline,
+                    backKeySendsEscape=model.backKeySendsEscape,onBackKeySendsEscape=model::changeBackKeySendsEscape,
                     toolbarWithKeyboardOnly=model.toolbarWithKeyboardOnly,onToolbarWithKeyboardOnly=model::changeToolbarWithKeyboardOnly,
                     toolbarSystemColors=model.toolbarSystemColors,onToolbarSystemColors=model::changeToolbarSystemColors,
 
@@ -1743,7 +1744,7 @@ internal fun android.view.View.hideWorkspaceIme() {
     programs: Map<String,ProgramIdentity>,controlled: Boolean,fontSize: Float,
     onInput: (String)->Unit,onScroll: (Int)->Unit,onWheel: (Int,Int,Int,Int,Int)->Unit,onActivate: (Boolean)->Unit,onBottom: ()->Unit,onDimensions: (Int,Int)->Unit,
     onSelect: (String)->Unit,onPanes: ()->Unit,onView: (TerminalView)->Unit,modifier: Modifier=Modifier,
-    floatingDock: Boolean=false,paneLayout: List<PanePlacement> = emptyList(),titles: Map<String,String> = emptyMap(),directories: Map<String,String> = emptyMap(),hazeState: HazeState?=null,captureBackdrop: Boolean=false,onImage: (android.net.Uri,()->Unit)->Boolean={_,release->release();false},onPaste: ()->Boolean={false},imeEnterSubmits: Boolean=false,keyboardChrome: ()->Int={0},squareCorners: Boolean=false,extendsUnderNavigation: Boolean=false,
+    floatingDock: Boolean=false,paneLayout: List<PanePlacement> = emptyList(),titles: Map<String,String> = emptyMap(),directories: Map<String,String> = emptyMap(),hazeState: HazeState?=null,captureBackdrop: Boolean=false,onImage: (android.net.Uri,()->Unit)->Boolean={_,release->release();false},onPaste: ()->Boolean={false},imeEnterSubmits: Boolean=false,backKeySendsEscape: Boolean=false,keyboardChrome: ()->Int={0},squareCorners: Boolean=false,extendsUnderNavigation: Boolean=false,
     navigationClearance: Dp=0.dp,bottomOverlayInset: Dp=0.dp,headerHeightSaved: ()->Int={0},floatingMotion: FloatingPaneMotion?=null,swipeBackdrop: PaneSwipeBackdrop?=null,
     paneIndicatorStyle: PaneIndicatorStyle=PaneIndicatorStyle.DOTS,scrollbackHeaderPx: Int=0,fitToKeyboard: Boolean=false,
     dockSwipeMap: MutableState<SwipeMap?>?=null, groupedLatestPane: String?=null, wideTypingInset: Dp?=null, typography: TerminalTypography=TerminalTypography(),
@@ -1751,7 +1752,7 @@ internal fun android.view.View.hideWorkspaceIme() {
     val layout by client.displayLayout.collectAsState()
     val screen=client.screenForLayout(layout)
     TerminalCarousel(blocks,chosen,liveBlock,screen,{client.paneFrames[it]},programs,controlled,fontSize,
-        onInput,onScroll,onWheel,onActivate,onBottom,onDimensions,onSelect,onPanes,onView,modifier,client::bindTerminalView,onMouseClick=client::click,mouseTarget=client::keyTarget,onImage=onImage,onPaste=onPaste,imageTarget=client::imageInputTarget,bottomControlsInset=if(floatingDock) 56.dp else 0.dp,paneLayout=paneLayout,titles=titles,directories=directories,hazeState=hazeState,captureBackdrop=captureBackdrop,imeEnterSubmits=imeEnterSubmits,keyboardChrome=keyboardChrome,squareCorners=squareCorners,extendsUnderNavigation=extendsUnderNavigation,
+        onInput,onScroll,onWheel,onActivate,onBottom,onDimensions,onSelect,onPanes,onView,modifier,client::bindTerminalView,onMouseClick=client::click,mouseTarget=client::keyTarget,onImage=onImage,onPaste=onPaste,imageTarget=client::imageInputTarget,bottomControlsInset=if(floatingDock) 56.dp else 0.dp,paneLayout=paneLayout,titles=titles,directories=directories,hazeState=hazeState,captureBackdrop=captureBackdrop,imeEnterSubmits=imeEnterSubmits,backKeySendsEscape=backKeySendsEscape,keyboardChrome=keyboardChrome,squareCorners=squareCorners,extendsUnderNavigation=extendsUnderNavigation,
         navigationClearance=navigationClearance,bottomOverlayInset=bottomOverlayInset,headerHeightSaved=headerHeightSaved,floatingMotion=floatingMotion,
         paneIndicatorStyle=paneIndicatorStyle,scrollbackHeaderPx=scrollbackHeaderPx,drawUnderHeader=scrollbackHeaderPx>0,fitToKeyboard=fitToKeyboard,onHorizontalWheel=client::wheelHorizontal,
         dockSwipeMap=dockSwipeMap,groupedLatestPane=groupedLatestPane,wideTypingInset=wideTypingInset,typography=typography,

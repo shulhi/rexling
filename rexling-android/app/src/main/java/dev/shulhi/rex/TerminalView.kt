@@ -15,6 +15,7 @@ import android.view.ActionMode
 import android.view.Menu
 import android.view.MenuItem
 import android.view.InputDevice
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.core.view.doOnNextLayout
@@ -32,6 +33,48 @@ import kotlin.math.roundToInt
 import kotlin.math.max
 
 internal enum class TerminalLinkAction { OPEN, FORWARD, COPY_ADDRESS, SHARE }
+
+/**
+ * Decides whether a physical keyboard's Back key (some layouts deliver ESC as
+ * [KeyEvent.KEYCODE_BACK]) should be remapped to Escape. Pure and JVM-testable:
+ * callers pass the raw event fields. Virtual-device Back (gesture/button, injected
+ * as deviceId [KeyCharacterMap.VIRTUAL_KEYBOARD]) is never remapped, and
+ * [KeyEvent.KEYCODE_ESCAPE] is left to the existing handling.
+ */
+internal object BackKeyEscape {
+    enum class Decision { SEND_ESCAPE, CONSUME, PASS_THROUGH }
+    fun decide(enabled: Boolean, controlled: Boolean, keyCode: Int, action: Int, repeatCount: Int, canceled: Boolean, source: Int, deviceId: Int): Decision {
+        if (!enabled || !controlled || keyCode != KeyEvent.KEYCODE_BACK) return Decision.PASS_THROUGH
+        if (deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD) return Decision.PASS_THROUGH
+        if (source and InputDevice.SOURCE_KEYBOARD != InputDevice.SOURCE_KEYBOARD) return Decision.PASS_THROUGH
+        return when (action) {
+            KeyEvent.ACTION_DOWN -> if (repeatCount == 0 && !canceled) Decision.SEND_ESCAPE else Decision.CONSUME
+            // Never send on UP (also for a canceled UP); consume it so legacy back handling on UP does not fire.
+            KeyEvent.ACTION_UP -> Decision.CONSUME
+            else -> Decision.PASS_THROUGH
+        }
+    }
+}
+
+/**
+ * Decides whether a hardware Ctrl+letter press should be sent to the terminal as a
+ * control byte (e.g. Ctrl+B for tmux). The IME may swallow such combos, and with Ctrl
+ * in the meta state the key character map often yields no character at all, so the
+ * letter is derived from the key code (A–Z are contiguous) instead. Shift/Alt combos
+ * are left alone (e.g. Ctrl+Shift+V paste, Ctrl+Space language switching).
+ */
+internal object CtrlLetterKey {
+    enum class Decision { SEND, CONSUME, PASS_THROUGH }
+    fun decide(keyCode: Int, action: Int, control: Boolean, shift: Boolean, alt: Boolean): Decision {
+        if (!control || shift || alt || keyCode !in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z) return Decision.PASS_THROUGH
+        return when (action) {
+            KeyEvent.ACTION_DOWN -> Decision.SEND
+            KeyEvent.ACTION_UP -> Decision.CONSUME
+            else -> Decision.PASS_THROUGH
+        }
+    }
+    fun letter(keyCode: Int): Char = 'a' + (keyCode - KeyEvent.KEYCODE_A)
+}
 
 class TerminalView(context: Context) : View(context) {
     private val cursorThickness: Float get() = max(1f, resources.displayMetrics.density * 1.5f)
@@ -231,6 +274,8 @@ class TerminalView(context: Context) : View(context) {
     var keyboardSuggestions: Boolean = true
     /** The on-screen keyboard's Enter submits (CR) instead of inserting a newline (LF). */
     var imeEnterSubmits: Boolean = false
+    /** A physical keyboard's Back key sends Escape instead of navigating back. */
+    var backKeySendsEscape: Boolean = false
     var controlled: Boolean = false
         set(value) {
             if (field != value) {
@@ -1497,12 +1542,31 @@ class TerminalView(context: Context) : View(context) {
         post {if(imeEditable===editor && controlled && hasFocus()) onInputConnectionReady()}
         return connection
     }
+    /** True when this Back event is remapped to Escape (or consumed as its repeat/UP); null to pass through. */
+    private fun consumeBackKeyEscape(event: KeyEvent): Boolean? = when (BackKeyEscape.decide(backKeySendsEscape, controlled, event.keyCode, event.action, event.repeatCount, event.isCanceled(), event.source, event.deviceId)) {
+        BackKeyEscape.Decision.SEND_ESCAPE -> { awake.activity();refreshCursorBlink();onInput(TerminalInput.key("esc", event.isCtrlPressed, event.isAltPressed, event.isShiftPressed)); true }
+        BackKeyEscape.Decision.CONSUME -> true
+        BackKeyEscape.Decision.PASS_THROUGH -> null
+    }
+    /** True when this Ctrl+letter press is sent as a control byte (or consumed as its UP); null to pass through. */
+    private fun consumeCtrlLetter(event: KeyEvent): Boolean? {
+        if (!controlled) return null
+        return when (CtrlLetterKey.decide(event.keyCode, event.action, event.isCtrlPressed, event.isShiftPressed, event.isAltPressed)) {
+            CtrlLetterKey.Decision.SEND -> { awake.activity();refreshCursorBlink();onInput(TerminalInput.modified(CtrlLetterKey.letter(event.keyCode).toString(), control = true, alt = false)); true }
+            CtrlLetterKey.Decision.CONSUME -> true
+            CtrlLetterKey.Decision.PASS_THROUGH -> null
+        }
+    }
+    override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean = consumeBackKeyEscape(event) ?: consumeCtrlLetter(event) ?: super.onKeyPreIme(keyCode, event)
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean = consumeBackKeyEscape(event) ?: super.onKeyUp(keyCode, event)
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        consumeBackKeyEscape(event)?.let { return it }
         awake.activity();refreshCursorBlink()
         if(event.isShiftPressed && keyCode in listOf(KeyEvent.KEYCODE_PAGE_UP,KeyEvent.KEYCODE_PAGE_DOWN)) {
             onScroll((if(keyCode==KeyEvent.KEYCODE_PAGE_UP) -1 else 1)*(screen?.rows ?: 24));return true
         }
         if (!controlled) return super.onKeyDown(keyCode, event)
+        consumeCtrlLetter(event)?.let { return it }
         val named = when (keyCode) {
             KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> "enter"
             KeyEvent.KEYCODE_DEL -> "backspace"; KeyEvent.KEYCODE_FORWARD_DEL -> "delete"
@@ -1514,7 +1578,9 @@ class TerminalView(context: Context) : View(context) {
             else -> null
         }
         if (named != null) { onInput(TerminalInput.key(named,event.isCtrlPressed,event.isAltPressed,event.isShiftPressed)); return true }
-        val point = event.unicodeChar
+        // With Ctrl in the meta state many key character maps yield no character; mask it
+        // out (as the key recorders do) and let TerminalInput.modified reapply it.
+        val point = event.getUnicodeChar(event.metaState and KeyEvent.META_CTRL_MASK.inv())
         if (point != 0 && point and KeyCharacterMapCompat.COMBINING_ACCENT == 0) {
             onInput(TerminalInput.modified(String(Character.toChars(point)), event.isCtrlPressed, event.isAltPressed)); return true
         }

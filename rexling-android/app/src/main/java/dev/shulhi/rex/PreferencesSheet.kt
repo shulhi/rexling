@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
     separateSendAndNewline: Boolean=false,onSeparateSendAndNewline: (Boolean)->Unit={},
     allowSessionSwitching: Boolean=false,onAllowSessionSwitching: (Boolean)->Unit={},
     followRexFocus: Boolean=false,onFollowRexFocus: (Boolean)->Unit={},
+    backKeySendsEscape: Boolean=false,onBackKeySendsEscape: (Boolean)->Unit={},
 ) {
     val scroll=rememberScrollState()
     SettingsPage(section.title,onBack=onClose,scrollUnderHeader=true) {
@@ -169,6 +170,15 @@ import androidx.compose.ui.unit.dp
                             style=PreferenceType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(checked=hideKeyboardAfterSending,onCheckedChange=null)
+                }
+                SettingsDivider()
+                Row(Modifier.fillMaxWidth().toggleable(backKeySendsEscape,role=Role.Switch,onValueChange=onBackKeySendsEscape)
+                    .padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Back key sends Escape",style=WorkspaceType.row)
+                        Text("Send Escape when a physical keyboard’s Back key is pressed. Gesture and button back still navigate.",style=PreferenceType.detail,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked=backKeySendsEscape,onCheckedChange=null)
                 }
                 SettingsDivider()
                 SettingsRow("Ctrl shortcut buttons","Hold Ctrl for shortcuts. Double-tap to lock.",SettingsGlyph.COMMAND,onControlItems)
