@@ -28,6 +28,7 @@ internal const val TerminalFontSizeStep=.5f
 internal const val HIDE_KEYBOARD_AFTER_SENDING = "keyboard_hide_after_sending"
 internal const val KEYBOARD_ENTER_SUBMITS = "keyboard_enter_submits"
 internal const val SEPARATE_SEND_AND_NEWLINE = "keyboard_separate_send_and_newline"
+internal const val BACK_KEY_SENDS_ESCAPE = "back_key_sends_escape"
 internal const val DefaultSeparateSendAndNewline=true
 
 class RexModel @JvmOverloads constructor(application: Application, preferenceName: String="rex") : AndroidViewModel(application) {
@@ -406,6 +407,9 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         hideKeyboardAfterSending = value
         preferences.edit { putBoolean(HIDE_KEYBOARD_AFTER_SENDING, value) }
     }
+    internal var backKeySendsEscape by mutableStateOf(preferences.getBoolean(BACK_KEY_SENDS_ESCAPE, false))
+        private set
+    internal fun changeBackKeySendsEscape(value: Boolean) {backKeySendsEscape=value;preferences.edit {putBoolean(BACK_KEY_SENDS_ESCAPE,value)}}
     internal var neovimShortcutLayout by mutableStateOf(runCatching {NeovimShortcutLayout.valueOf(preferences.getString("neovim_shortcut_layout","CIRCULAR")!!)}.getOrDefault(NeovimShortcutLayout.CIRCULAR))
         private set
     internal fun changeNeovimShortcutLayout(value: NeovimShortcutLayout) {neovimShortcutLayout=value;preferences.edit {putString("neovim_shortcut_layout",value.name)}}

@@ -51,6 +51,61 @@ class TerminalImageInputTest {
             assertEquals(1, sent.count { it == "submit" })
         }
     }
+    @Test fun physicalBackKeySendsEscapeOnlyWhenEnabled() {
+        instrumentation.runOnMainSync {
+            val sent = mutableListOf<String>()
+            val view = TerminalView(instrumentation.targetContext).apply {
+                controlled = true
+                onInput = { sent += it }
+            }
+            fun back(action: Int, deviceId: Int = 7, repeat: Int = 0) = android.view.KeyEvent(
+                0L, 0L, action, android.view.KeyEvent.KEYCODE_BACK, repeat, 0,
+                deviceId, 0, 0, android.view.InputDevice.SOURCE_KEYBOARD)
+            // Off by default: hardware Back keeps its navigation meaning.
+            assertFalse(view.onKeyDown(back(android.view.KeyEvent.ACTION_DOWN).keyCode, back(android.view.KeyEvent.ACTION_DOWN)))
+            assertTrue(sent.isEmpty())
+            view.backKeySendsEscape = true
+            val down = back(android.view.KeyEvent.ACTION_DOWN)
+            assertTrue(view.onKeyPreIme(down.keyCode, down))
+            assertEquals(listOf("\u001b"), sent)
+            assertTrue(view.onKeyDown(back(android.view.KeyEvent.ACTION_DOWN, repeat = 1).keyCode,
+                back(android.view.KeyEvent.ACTION_DOWN, repeat = 1)))
+            assertEquals(listOf("\u001b"), sent)
+            val up = back(android.view.KeyEvent.ACTION_UP)
+            assertTrue(view.onKeyUp(up.keyCode, up))
+            assertEquals(listOf("\u001b"), sent)
+            // Virtual-device Back (gesture/button) is never remapped.
+            val virtual = back(android.view.KeyEvent.ACTION_DOWN, deviceId = android.view.KeyCharacterMap.VIRTUAL_KEYBOARD)
+            assertFalse(view.onKeyDown(virtual.keyCode, virtual))
+            assertEquals(listOf("\u001b"), sent)
+        }
+    }
+    @Test fun hardwareCtrlLetterSendsControlByteFromPreImeAndKeyDown() {
+        instrumentation.runOnMainSync {
+            val sent = mutableListOf<String>()
+            val view = TerminalView(instrumentation.targetContext).apply {
+                controlled = true
+                onInput = { sent += it }
+            }
+            fun ctrlB(action: Int, meta: Int = android.view.KeyEvent.META_CTRL_ON) = android.view.KeyEvent(
+                0L, 0L, action, android.view.KeyEvent.KEYCODE_B, 0, meta,
+                7, 0, 0, android.view.InputDevice.SOURCE_KEYBOARD)
+            val down = ctrlB(android.view.KeyEvent.ACTION_DOWN)
+            assertTrue(view.onKeyPreIme(down.keyCode, down))
+            assertEquals(listOf("\u0002"), sent)
+            val up = ctrlB(android.view.KeyEvent.ACTION_UP)
+            assertTrue(view.onKeyPreIme(up.keyCode, up))
+            assertEquals(listOf("\u0002"), sent)
+            sent.clear()
+            assertTrue(view.onKeyDown(down.keyCode, down))
+            assertEquals(listOf("\u0002"), sent)
+            // Ctrl+Shift+B is left to the IME (e.g. paste shortcuts), not the terminal.
+            val shifted = ctrlB(android.view.KeyEvent.ACTION_DOWN,
+                meta = android.view.KeyEvent.META_CTRL_ON or android.view.KeyEvent.META_SHIFT_ON)
+            assertFalse(view.onKeyPreIme(shifted.keyCode, shifted))
+            assertEquals(listOf("\u0002"), sent)
+        }
+    }
     @Test fun ordinaryTextInputAcceptsSuggestionsAndDictationWithoutDuplicateCommits() {
         instrumentation.runOnMainSync {
             val sent=mutableListOf<String>()
